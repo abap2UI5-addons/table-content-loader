@@ -4,6 +4,17 @@ CLASS z2ui5_cl_tcl_context DEFINITION
 
   PUBLIC SECTION.
 
+    TYPES ty_t_codepoint TYPE STANDARD TABLE OF i WITH EMPTY KEY.
+
+    TYPES:
+      BEGIN OF ty_s_fix_val,
+        low   TYPE string,
+        high  TYPE string,
+        descr TYPE string,
+      END OF ty_s_fix_val.
+
+    TYPES ty_t_fix_val TYPE STANDARD TABLE OF ty_s_fix_val WITH EMPTY KEY.
+
     TYPES:
       BEGIN OF ty_s_name_value,
         n TYPE string,
@@ -502,6 +513,121 @@ CLASS z2ui5_cl_tcl_context DEFINITION
       RETURNING
         VALUE(result) TYPE abap_bool.
 
+    "! The current time stamp in whole seconds, as GET TIME STAMP fills a
+    "! TIMESTAMP: truncated. time_get_timestampl assigned to a TIMESTAMP
+    "! field rounds instead, and can land a second in the future.
+    CLASS-METHODS time_get_timestamp
+      RETURNING
+        VALUE(result) TYPE timestamp.
+
+    "! tz: an SAP time zone key (TTZZ, at most six characters: `UTC`,
+    "! `CET`, `EST`) - not an IANA name like Europe/Berlin. A zone that is
+    "! no key, or a conversion that fails, raises z2ui5_cx_tcl_error;
+    "! it returned an empty or wrong date and time.
+    CLASS-METHODS time_stampl_to_tz
+      IMPORTING
+        val  TYPE timestampl
+        tz   TYPE clike DEFAULT `UTC`
+      EXPORTING
+        date TYPE d
+        time TYPE t.
+
+    "! The Unicode code points of a text, one row per character. A
+    "! character outside the Basic Multilingual Plane, which a string
+    "! holds as two UTF-16 code units, is one row
+    CLASS-METHODS c_get_codepoints
+      IMPORTING
+        val           TYPE clike
+      RETURNING
+        VALUE(result) TYPE ty_t_codepoint.
+
+    "! Run a conversion exit: CONVERSION_EXIT_&lt;convexit&gt;_INPUT, or _OUTPUT.
+    "!
+    "!   conv_exit( EXPORTING convexit = `MATN1` CHANGING value = lv_matnr ).
+    "!   conv_exit( EXPORTING convexit = `ALPHA` from = i_vbeln CHANGING value = lv_docno ).
+    "!
+    "! A value the exit refuses - a unit that does not exist, a material
+    "! number too long - raises z2ui5_cx_tcl_error with the exit's own
+    "! message; VALUE is then left as it was. A caller that can live with
+    "! the unconverted value catches it and carries on.
+    "!
+    "! @parameter convexit | the exit's name: ALPHA, MATN1, CUNIT, HUID, ...
+    "! @parameter output   | abap_true: the _OUTPUT direction
+    "! @parameter from     | the value to convert, when it is not VALUE itself. The
+    "!                       target's type decides the result - ALPHA pads to its length
+    "! @parameter value    | converted in place, or the target of FROM
+    "! @raising z2ui5_cx_tcl_error | the exit refused the value, or does not exist
+    CLASS-METHODS conv_exit
+      IMPORTING
+        convexit TYPE clike
+        output   TYPE abap_bool DEFAULT abap_false
+        from     TYPE any       OPTIONAL
+      CHANGING
+        value    TYPE data
+      RAISING
+        z2ui5_cx_tcl_error.
+
+    CLASS-METHODS rtti_get_t_ddic_fixed_values
+      IMPORTING
+        rollname      TYPE clike
+        langu         TYPE clike DEFAULT sy-langu
+      RETURNING
+        VALUE(result) TYPE ty_t_fix_val ##NEEDED.
+
+    CLASS-METHODS rtti_get_t_fixvalues
+      IMPORTING
+        elemdescr     TYPE REF TO cl_abap_elemdescr
+        langu         TYPE clike
+      RETURNING
+        VALUE(result) TYPE ty_t_fix_val.
+
+    CLASS-METHODS check_abap_cloud
+      RETURNING
+        VALUE(result) TYPE abap_bool.
+
+    "! The decimals of a currency: TCURX on premise, I_Currency on ABAP
+    "! Cloud - 2 for one the system does not list (SAP's rule: a currency
+    "! without an entry has two), and for one that cannot be read.
+    CLASS-METHODS currency_get_decimals
+      IMPORTING
+        currency      TYPE clike
+      RETURNING
+        VALUE(result) TYPE i.
+
+    "! The decimals a unit of measure is shown with: T006-DECAN on premise,
+    "! I_UnitOfMeasure on ABAP Cloud - -1 for a unit the system does not
+    "! list, or that cannot be read.
+    CLASS-METHODS unit_get_decimals
+      IMPORTING
+        unit          TYPE clike
+      RETURNING
+        VALUE(result) TYPE i.
+
+    "! A ZIP archive opened, its files unpacked one at a time with
+    "! zip_get( ) - for an archive of which a few files are read. Raises,
+    "! like zip_unpack( ), for data that is no ZIP archive.
+    CLASS-METHODS zip_load
+      IMPORTING
+        !val          TYPE xstring
+      RETURNING
+        VALUE(result) TYPE REF TO object.
+
+    "! the names of the files of an archive opened with zip_load( )
+    CLASS-METHODS zip_names
+      IMPORTING
+        !zip          TYPE REF TO object
+      RETURNING
+        VALUE(result) TYPE string_table.
+
+    "! one file of an archive opened with zip_load( ), unpacked - raises
+    "! for a name the archive does not have, or a file that cannot be unpacked
+    CLASS-METHODS zip_get
+      IMPORTING
+        !zip          TYPE REF TO object
+        !name         TYPE clike
+      RETURNING
+        VALUE(result) TYPE xstring.
+
   PROTECTED SECTION.
 
     CLASS-METHODS msg_get_internal
@@ -618,6 +744,10 @@ CLASS z2ui5_cl_tcl_context DEFINITION
         VALUE(result) TYPE i.
 
   PRIVATE SECTION.
+
+    " check_abap_cloud( ) asks the system once
+    CLASS-DATA gv_check_cloud TYPE abap_bool.
+    CLASS-DATA gv_check_cloud_cached TYPE abap_bool.
 
     " the character set c_escape_xml guards against, concatenated once per
     " roll area instead of once per attribute value. Lazily filled on first
@@ -742,6 +872,14 @@ CLASS z2ui5_cl_tcl_context DEFINITION
         it_tab        TYPE ANY TABLE
       RETURNING
         VALUE(result) TYPE ty_t_msg.
+
+    " the zone trimmed - raises when it is longer than the six characters
+    " of an SAP time zone key: `Europe/Berlin` was cut to `Europe`
+    CLASS-METHODS time_check_zone
+      IMPORTING
+        tz            TYPE clike
+      RETURNING
+        VALUE(result) TYPE string.
 
 ENDCLASS.
 
@@ -3308,6 +3446,445 @@ CLASS z2ui5_cl_tcl_context IMPLEMENTATION.
       CATCH cx_root.
         do_fallback = abap_true.
     ENDTRY.
+
+  ENDMETHOD.
+
+  METHOD time_get_timestamp.
+    GET TIME STAMP FIELD result.
+  ENDMETHOD.
+
+  METHOD time_stampl_to_tz.
+
+    DATA lv_tz TYPE c LENGTH 6.
+
+    CLEAR date.
+    CLEAR time.
+    lv_tz = time_check_zone( tz ).
+
+    " 8: the zone is not in TTZZ, 12: the time stamp is no valid one
+    CONVERT TIME STAMP val TIME ZONE lv_tz INTO DATE date TIME time.
+    IF sy-subrc >= 8.
+      RAISE EXCEPTION TYPE z2ui5_cx_tcl_error
+        EXPORTING
+          val = |TIME_STAMPL_TO_TZ: { val } cannot be converted to time zone { lv_tz } (sy-subrc { sy-subrc })|.
+    ENDIF.
+
+  ENDMETHOD.
+
+  METHOD time_check_zone.
+
+    result = c_trim( tz ).
+    IF strlen( result ) > 6.
+      RAISE EXCEPTION TYPE z2ui5_cx_tcl_error
+        EXPORTING
+          val = |{ result } is no SAP time zone key (TTZZ, at most six characters)|.
+    ENDIF.
+
+  ENDMETHOD.
+
+  METHOD c_get_codepoints.
+
+    DATA lv_x     TYPE xstring.
+    DATA lv_byte  TYPE i.
+    DATA lv_cp    TYPE i.
+    DATA lv_more  TYPE i.
+    DATA lv_off   TYPE i.
+    DATA lv_high  TYPE i.
+    DATA lv_lines TYPE i.
+
+    " the UTF-8 bytes, decoded by hand: the one conversion every release
+    " and the transpiler have, and no character-code API is needed
+    lv_x = conv_get_xstring_by_string( CONV string( val ) ).
+    DATA(lv_len) = xstrlen( lv_x ).
+
+    WHILE lv_off < lv_len.
+
+      lv_byte = lv_x+lv_off(1).
+      lv_off = lv_off + 1.
+      IF lv_byte < 128.
+        lv_cp = lv_byte.
+        lv_more = 0.
+      ELSEIF lv_byte < 224.
+        lv_cp = lv_byte MOD 32.
+        lv_more = 1.
+      ELSEIF lv_byte < 240.
+        lv_cp = lv_byte MOD 16.
+        lv_more = 2.
+      ELSE.
+        lv_cp = lv_byte MOD 8.
+        lv_more = 3.
+      ENDIF.
+
+      DO lv_more TIMES.
+        IF lv_off >= lv_len.
+          EXIT.
+        ENDIF.
+        lv_byte = lv_x+lv_off(1).
+        lv_off = lv_off + 1.
+        lv_cp = lv_cp * 64 + ( lv_byte MOD 64 ).
+      ENDDO.
+
+      " a converter that writes a surrogate pair as two three-byte
+      " sequences (CESU-8): the low half joins the high half before it
+      IF lv_cp >= 56320 AND lv_cp <= 57343 AND lv_high > 0.
+        lv_cp = 65536 + ( lv_high - 55296 ) * 1024 + ( lv_cp - 56320 ).
+        lv_lines = lines( result ).
+        DELETE result INDEX lv_lines.
+      ENDIF.
+      IF lv_cp >= 55296 AND lv_cp <= 56319.
+        lv_high = lv_cp.
+      ELSE.
+        lv_high = 0.
+      ENDIF.
+
+      INSERT lv_cp INTO TABLE result.
+
+    ENDWHILE.
+
+  ENDMETHOD.
+
+  METHOD conv_exit.
+
+    DATA lv_message TYPE string.
+    DATA lx_error   TYPE REF TO cx_root.
+
+    DATA(conex) = COND string( WHEN output = abap_true
+                               THEN |CONVERSION_EXIT_{ convexit }_OUTPUT|
+                               ELSE |CONVERSION_EXIT_{ convexit }_INPUT| ).
+
+    TRY.
+        " CUNIT reads the unit in a language; the others take no such parameter
+        IF from IS SUPPLIED AND convexit = `CUNIT`.
+          CALL FUNCTION conex
+            EXPORTING
+              input    = from
+              language = sy-langu
+            IMPORTING
+              output   = value
+            EXCEPTIONS
+              " a plain MESSAGE TYPE E of the exit ends the request without it
+              error_message = 98
+              OTHERS        = 99.
+        ELSEIF from IS SUPPLIED.
+          CALL FUNCTION conex
+            EXPORTING
+              input  = from
+            IMPORTING
+              output = value
+            EXCEPTIONS
+              error_message = 98
+              OTHERS        = 99.
+        ELSEIF convexit = `CUNIT`.
+          CALL FUNCTION conex
+            EXPORTING
+              input    = value
+              language = sy-langu
+            IMPORTING
+              output   = value
+            EXCEPTIONS
+              error_message = 98
+              OTHERS        = 99.
+        ELSE.
+          CALL FUNCTION conex
+            EXPORTING
+              input  = value
+            IMPORTING
+              output = value
+            EXCEPTIONS
+              error_message = 98
+              OTHERS        = 99.
+        ENDIF.
+
+      CATCH cx_root INTO lx_error.
+        " no such exit, or a parameter it does not accept
+        RAISE EXCEPTION TYPE z2ui5_cx_tcl_error
+          EXPORTING
+            val = lx_error.
+    ENDTRY.
+
+    IF sy-subrc <> 0.
+      " the exit raised its exception with MESSAGE ... RAISING, or sent a
+      " plain MESSAGE TYPE E (error_message) - both leave it in sy-msg*
+      IF sy-msgid IS NOT INITIAL.
+        MESSAGE ID sy-msgid TYPE `E` NUMBER sy-msgno
+                WITH sy-msgv1 sy-msgv2 sy-msgv3 sy-msgv4 INTO lv_message.
+      ELSE.
+        lv_message = |{ conex } failed|.
+      ENDIF.
+      RAISE EXCEPTION TYPE z2ui5_cx_tcl_error
+        EXPORTING
+          val = lv_message.
+    ENDIF.
+
+  ENDMETHOD.
+
+  METHOD rtti_get_t_ddic_fixed_values.
+
+    IF rollname IS INITIAL.
+      RETURN.
+    ENDIF.
+
+    TRY.
+
+        cl_abap_typedescr=>describe_by_name( EXPORTING  p_name         = CONV string( rollname )
+                                             RECEIVING  p_descr_ref    = DATA(typedescr)
+                                             EXCEPTIONS type_not_found = 1
+                                                        OTHERS         = 2 ).
+        IF sy-subrc <> 0.
+          RETURN.
+        ENDIF.
+
+        DATA(elemdescr) = CAST cl_abap_elemdescr( typedescr ).
+
+        result = rtti_get_t_fixvalues( elemdescr = elemdescr
+                                       langu     = langu ).
+
+      CATCH cx_root ##NO_HANDLER.
+    ENDTRY.
+
+  ENDMETHOD.
+
+  METHOD rtti_get_t_fixvalues.
+
+    TYPES:
+      BEGIN OF fixvalue,
+        low        TYPE c LENGTH 10,
+        high       TYPE c LENGTH 10,
+        option     TYPE c LENGTH 2,
+        ddlanguage TYPE c LENGTH 1,
+        ddtext     TYPE c LENGTH 60,
+      END OF fixvalue.
+    TYPES fixvalues TYPE STANDARD TABLE OF fixvalue WITH EMPTY KEY.
+    DATA lt_values TYPE fixvalues.
+
+    DATA lv_langu  TYPE c LENGTH 1.
+    DATA temp1     LIKE LINE OF lt_values.
+    DATA lr_fix    LIKE REF TO temp1.
+    DATA temp2     TYPE ty_s_fix_val.
+
+    lv_langu = ` `.
+    lv_langu = langu.
+
+    CALL METHOD elemdescr->(`GET_DDIC_FIXED_VALUES`)
+      EXPORTING
+        p_langu        = lv_langu
+      RECEIVING
+        p_fixed_values = lt_values
+      EXCEPTIONS
+        not_found      = 1
+        no_ddic_type   = 2
+        OTHERS         = 3.
+
+    LOOP AT lt_values REFERENCE INTO lr_fix.
+
+      CLEAR temp2.
+      temp2-low   = lr_fix->low.
+      temp2-high  = lr_fix->high.
+      temp2-descr = lr_fix->ddtext.
+      INSERT temp2
+             INTO TABLE result.
+
+    ENDLOOP.
+
+  ENDMETHOD.
+
+  METHOD check_abap_cloud.
+
+    IF gv_check_cloud_cached = abap_true.
+      result = gv_check_cloud.
+      RETURN.
+    ENDIF.
+
+    TRY.
+        cl_abap_typedescr=>describe_by_name( `T100` ).
+        gv_check_cloud = abap_false.
+      CATCH cx_root.
+        gv_check_cloud = abap_true.
+    ENDTRY.
+    gv_check_cloud_cached = abap_true.
+    result = gv_check_cloud.
+
+  ENDMETHOD.
+
+  METHOD currency_get_decimals.
+
+    DATA lr_row TYPE REF TO data.
+    FIELD-SYMBOLS <row>  TYPE any.
+    FIELD-SYMBOLS <comp> TYPE any.
+
+    result = 2.
+    DATA(lv_key) = to_upper( c_trim( currency ) ).
+    IF lv_key IS INITIAL.
+      RETURN.
+    ENDIF.
+
+    TRY.
+        IF check_abap_cloud( ) = abap_true.
+          DATA(lv_tab) = `I_CURRENCY`.
+        ELSE.
+          lv_tab = `TCURX`.
+        ENDIF.
+        CREATE DATA lr_row TYPE (lv_tab).
+        ASSIGN lr_row->* TO <row>.
+        IF check_abap_cloud( ) = abap_true.
+          SELECT SINGLE *
+            FROM (lv_tab)
+            WHERE currency = @lv_key
+            INTO CORRESPONDING FIELDS OF @<row>.
+        ELSE.
+          SELECT SINGLE *
+            FROM (lv_tab)
+            WHERE currkey = @lv_key
+            INTO CORRESPONDING FIELDS OF @<row>.
+        ENDIF.
+        IF sy-subrc <> 0.
+          RETURN.
+        ENDIF.
+        ASSIGN COMPONENT `DECIMALS` OF STRUCTURE <row> TO <comp>.
+        IF <comp> IS NOT ASSIGNED.
+          ASSIGN COMPONENT `CURRDEC` OF STRUCTURE <row> TO <comp>.
+        ENDIF.
+        IF <comp> IS ASSIGNED.
+          result = <comp>.
+        ENDIF.
+      CATCH cx_root ##NO_HANDLER.
+        " no table to read - the rule of the system: two
+    ENDTRY.
+
+  ENDMETHOD.
+
+  METHOD unit_get_decimals.
+
+    DATA lr_row TYPE REF TO data.
+    FIELD-SYMBOLS <row>  TYPE any.
+    FIELD-SYMBOLS <comp> TYPE any.
+
+    result = -1.
+    DATA(lv_key) = to_upper( c_trim( unit ) ).
+    IF lv_key IS INITIAL.
+      RETURN.
+    ENDIF.
+
+    TRY.
+        IF check_abap_cloud( ) = abap_true.
+          DATA(lv_tab) = `I_UNITOFMEASURE`.
+        ELSE.
+          lv_tab = `T006`.
+        ENDIF.
+        CREATE DATA lr_row TYPE (lv_tab).
+        ASSIGN lr_row->* TO <row>.
+        IF check_abap_cloud( ) = abap_true.
+          SELECT SINGLE *
+            FROM (lv_tab)
+            WHERE unitofmeasure = @lv_key
+            INTO CORRESPONDING FIELDS OF @<row>.
+        ELSE.
+          SELECT SINGLE *
+            FROM (lv_tab)
+            WHERE msehi = @lv_key
+            INTO CORRESPONDING FIELDS OF @<row>.
+        ENDIF.
+        IF sy-subrc <> 0.
+          RETURN.
+        ENDIF.
+        " the decimals for display - the view names them one way, T006 another
+        ASSIGN COMPONENT `UNITOFMEASUREDSPNMBROFDCMLS` OF STRUCTURE <row> TO <comp>.
+        IF <comp> IS NOT ASSIGNED.
+          ASSIGN COMPONENT `DECAN` OF STRUCTURE <row> TO <comp>.
+        ENDIF.
+        IF <comp> IS ASSIGNED.
+          result = <comp>.
+        ENDIF.
+      CATCH cx_root ##NO_HANDLER.
+        " no table to read - unknown
+    ENDTRY.
+
+  ENDMETHOD.
+
+  METHOD zip_load.
+
+    CONSTANTS lc_signature TYPE x LENGTH 2 VALUE '504B'.
+    DATA lv_error TYPE string.
+
+    IF xstrlen( val ) < 4 OR val(2) <> lc_signature.
+      RAISE EXCEPTION TYPE z2ui5_cx_tcl_error
+        EXPORTING
+          val = `ZIP_PARSE_ERROR - the data is no ZIP archive`.
+    ENDIF.
+
+    TRY.
+        CREATE OBJECT result TYPE ('CL_ABAP_ZIP').
+        " a broken archive is reported with a classic exception, which
+        " would end the program with a dump
+        CALL METHOD result->('LOAD')
+          EXPORTING
+            zip             = val
+          EXCEPTIONS
+            zip_parse_error = 1
+            OTHERS          = 2.
+        IF sy-subrc <> 0.
+          lv_error = `ZIP_PARSE_ERROR - the data is no ZIP archive`.
+        ENDIF.
+      CATCH cx_root INTO DATA(x).
+        RAISE EXCEPTION TYPE z2ui5_cx_tcl_error
+          EXPORTING
+            val      = `ZIP_PARSE_ERROR - the ZIP archive cannot be read`
+            previous = x.
+    ENDTRY.
+    IF lv_error IS NOT INITIAL.
+      CLEAR result.
+      RAISE EXCEPTION TYPE z2ui5_cx_tcl_error
+        EXPORTING
+          val = lv_error.
+    ENDIF.
+
+  ENDMETHOD.
+
+  METHOD zip_names.
+
+    FIELD-SYMBOLS <files> TYPE ANY TABLE.
+    FIELD-SYMBOLS <file>  TYPE any.
+    FIELD-SYMBOLS <name>  TYPE any.
+
+    ASSIGN zip->('FILES') TO <files>.
+    IF <files> IS NOT ASSIGNED.
+      RETURN.
+    ENDIF.
+    LOOP AT <files> ASSIGNING <file>.
+      ASSIGN COMPONENT `NAME` OF STRUCTURE <file> TO <name>.
+      INSERT CONV string( <name> ) INTO TABLE result.
+    ENDLOOP.
+
+  ENDMETHOD.
+
+  METHOD zip_get.
+
+    DATA lv_name TYPE string.
+
+    lv_name = name.
+    TRY.
+        CALL METHOD zip->('GET')
+          EXPORTING
+            name                    = lv_name
+          IMPORTING
+            content                 = result
+          EXCEPTIONS
+            zip_index_error         = 1
+            zip_decompression_error = 2
+            OTHERS                  = 3.
+        DATA(lv_subrc) = sy-subrc.
+      CATCH cx_root INTO DATA(x).
+        RAISE EXCEPTION TYPE z2ui5_cx_tcl_error
+          EXPORTING
+            val      = |ZIP_PARSE_ERROR - the file { lv_name } of the archive cannot be unpacked|
+            previous = x.
+    ENDTRY.
+    IF lv_subrc <> 0.
+      CLEAR result.
+      RAISE EXCEPTION TYPE z2ui5_cx_tcl_error
+        EXPORTING
+          val = |ZIP_PARSE_ERROR - the file { lv_name } of the archive cannot be unpacked|.
+    ENDIF.
 
   ENDMETHOD.
 

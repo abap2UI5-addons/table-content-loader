@@ -32,6 +32,9 @@
   },
   "rules": {
     "downport": true,
+    "line_length": {
+      "length": 255
+    },
     "begin_end_names": true,
     "check_ddic": true,
     "check_include": true,
