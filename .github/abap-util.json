@@ -1,10 +1,19 @@
 {
   "master": "abap-util/abap-util",
-  "commit": "8ee8455c3d17429ca23c2e7bec0fcdba45c71ba0",
+  "commit": "3974e39206c30fd602369f53df511ddf40281de3",
   "rename": [
-    ["z2ui5_cl_tcl_context", "zabaputil_cl_util_context"],
-    ["z2ui5_cx_tcl_error", "zabaputil_cx_util_error"],
-    ["z2ui5_cl_tcl_xlsx", "zabaputil_cl_util_xlsx"]
+    [
+      "z2ui5_cl_tcl_context",
+      "zabaputil_cl_util_context"
+    ],
+    [
+      "z2ui5_cx_tcl_error",
+      "zabaputil_cx_util_error"
+    ],
+    [
+      "z2ui5_cl_tcl_xlsx",
+      "zabaputil_cl_util_xlsx"
+    ]
   ],
   "copies": [
     {
@@ -14,7 +23,8 @@
       "settled": {
         "json_parse": "calls this addon's own ajson copy (z2ui5_cl_tcl_ajs, vendored from abap-util/mirror-ajson like the master's zabaputil_cl_ajson) - a rename, not drift",
         "json_stringify": "same - this addon's own ajson copy",
-        "class_constructor": "trimmed to the constants the kept methods read - the master sets every constant of the catalog"
+        "class_constructor": "trimmed to the constants the kept methods read - the master sets every constant of the catalog",
+        "rtti_get_t_fixvalues": "its local table type takes EMPTY KEY, not DEFAULT KEY - this addon's lint forbids a default key (avoid_use); the same rows"
       },
       "own": {
         "db_get_table_name": "checks a bound table name before it reaches a dynamic FROM (a plain DDIC structure name, nothing else); not in the master yet - to be synced back"
