@@ -12,6 +12,18 @@
 [![check-abap2UI5](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fabap2UI5-addons%2Ftable-content-loader%2Fbadges%2Fcheck-abap2ui5.json)](https://github.com/abap2UI5-addons/table-content-loader/actions/workflows/ci.yaml)
 [![abap2UI5](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fabap2UI5-addons%2Ftable-content-loader%2Fbadges%2Fabap2ui5.json)](https://github.com/abap2UI5-addons/table-content-loader/actions/workflows/ci.yaml)
 
+> [!WARNING]
+> **Legacy - superseded by [app-system-cockpit](https://github.com/abap2UI5-addons/app-system-cockpit).**
+> table-content-loader is no longer developed. app-system-cockpit combines
+> table-maintenance, se16n and table-content-loader in one app and builds on
+> [ui-toolkit](https://github.com/abap2UI5-addons/ui-toolkit) instead of
+> layout-management and popups: the start page `z2ui5_cl_tcl_app_00` here is
+> `z2ui5_cl_asc_app_start` there, the up- and downloads of
+> `z2ui5_cl_tcl_app_01` to `_06` are **Export** and **Import** in its display and maintenance. Both can
+> stay installed side by side - see
+> [Switching from table-maintenance, se16n or table-content-loader](https://github.com/abap2UI5-addons/app-system-cockpit#switching-from-table-maintenance-se16n-or-table-content-loader).
+> New installations should use app-system-cockpit.
+
 **Upload, edit and download the content of database tables as JSON, CSV or
 XLSX - in the browser.** A start page with one tile per format and direction
 leads into small step-by-step abap2UI5 apps: pick a table, convert its content
